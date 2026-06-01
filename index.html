@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>クラシック スネーク — アプリ工場 #189</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { font-family: -apple-system, "Hiragino Sans", "Yu Gothic", sans-serif; touch-action: none; }
+  #game {
+    background: #0f172a;
+    border: 4px solid #1e293b;
+    border-radius: 12px;
+    box-shadow: 0 16px 40px rgba(0,0,0,0.5), inset 0 0 30px rgba(0,255,160,0.05);
+    display: block;
+    margin: 0 auto;
+    max-width: 100%;
+    image-rendering: pixelated;
+  }
+  .game-wrap { position: relative; max-width: 420px; margin: 0 auto; }
+  .overlay {
+    position: absolute; inset: 4px;
+    background: rgba(0,0,0,0.75);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    border-radius: 8px;
+    color: white;
+    text-align: center;
+    padding: 20px;
+  }
+  .overlay.hidden { display: none; }
+  .pulse { animation: pulse 1.5s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { opacity: 0.6; } 50% { opacity: 1; } }
+  .dpad-btn { background: #334155; color: white; padding: 14px; border-radius: 10px; font-size: 24px; font-weight: 700; }
+  .dpad-btn:active { background: #475569; transform: scale(0.95); }
+  .speed-btn { padding: 6px 14px; border-radius: 6px; font-weight: 600; font-size: 13px; }
+  .speed-btn.active { background: #10b981; color: white; }
+  .speed-btn:not(.active) { background: rgba(255,255,255,0.15); color: white; }
+</style>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-slate-900 via-emerald-900 to-slate-900 text-white">
+
+<header class="text-center py-8 px-4">
+  <h1 class="text-4xl md:text-5xl font-bold mb-2 drop-shadow-lg">🐍 クラシック スネーク</h1>
+  <p class="text-emerald-100">矢印 / WASD / スワイプ / D-pad で操作</p>
+  <div class="mt-2 inline-block text-xs bg-white/20 px-3 py-1 rounded-full">アプリ工場 #189</div>
+</header>
+
+<main class="max-w-2xl mx-auto px-4 pb-10">
+
+  <section class="bg-white/5 backdrop-blur-sm rounded-2xl shadow-2xl p-5 mb-5 border border-white/10">
+
+    <div class="flex justify-between items-center mb-3 flex-wrap gap-2">
+      <div class="flex gap-2">
+        <div class="bg-emerald-700/60 rounded-lg px-3 py-2 text-center min-w-[72px]">
+          <div class="text-xs uppercase opacity-80">SCORE</div>
+          <div id="score" class="text-xl font-bold">0</div>
+        </div>
+        <div class="bg-amber-600/60 rounded-lg px-3 py-2 text-center min-w-[72px]">
+          <div class="text-xs uppercase opacity-80">BEST</div>
+          <div id="best" class="text-xl font-bold">0</div>
+        </div>
+        <div class="bg-slate-700/60 rounded-lg px-3 py-2 text-center min-w-[72px]">
+          <div class="text-xs uppercase opacity-80">LEN</div>
+          <div id="len" class="text-xl font-bold">3</div>
+        </div>
+      </div>
+      <div class="flex gap-2">
+        <button id="pauseBtn" class="bg-amber-500 hover:bg-amber-600 text-white font-bold px-3 py-2 rounded-lg" aria-label="一時停止">⏸ Pause</button>
+        <button id="newBtn" class="bg-rose-500 hover:bg-rose-600 text-white font-bold px-3 py-2 rounded-lg" aria-label="新しいゲーム">🔄 NEW</button>
+      </div>
+    </div>
+
+    <div class="flex justify-center gap-2 mb-3 text-xs">
+      <span class="text-emerald-100 self-center">速度:</span>
+      <button class="speed-btn" data-speed="160">遅</button>
+      <button class="speed-btn active" data-speed="110">中</button>
+      <button class="speed-btn" data-speed="70">速</button>
+    </div>
+
+    <div class="game-wrap">
+      <canvas id="game" width="400" height="400" tabindex="0" aria-label="スネークゲーム盤面"></canvas>
+      <div id="overlay" class="overlay hidden">
+        <div id="overlayTitle" class="text-3xl font-bold mb-2"></div>
+        <div id="overlayMsg" class="text-sm text-emerald-100 mb-4"></div>
+        <button id="overlayBtn" class="bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-2 px-6 rounded-lg">START</button>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-3 gap-2 mt-4 max-w-[200px] mx-auto md:hidden">
+      <div></div>
+      <button class="dpad-btn" data-dir="up" aria-label="上">⬆</button>
+      <div></div>
+      <button class="dpad-btn" data-dir="left" aria-label="左">⬅</button>
+      <button class="dpad-btn" data-dir="down" aria-label="下">⬇</button>
+      <button class="dpad-btn" data-dir="right" aria-label="右">➡</button>
+    </div>
+
+    <p class="text-center text-xs text-emerald-200/80 mt-3">壁・自分自身に当たるとゲームオーバー。SPACE で一時停止/再開。</p>
+  </section>
+
+</main>
+
+<footer class="text-center text-emerald-200/60 text-sm pb-6">
+  アプリ工場 #189 · MIT License
+</footer>
+
+<script>
+const STORAGE_KEY = 'app-factory-snake-classic-v1';
+const COLS = 20, ROWS = 20, CELL = 20;
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+let snake, dir, nextDir, food, score, best, alive, paused, speedMs, rafId, lastTick, started;
+let pendingTurns = [];
+
+function loadBest(){
+  try { const v = parseInt(localStorage.getItem(STORAGE_KEY+':best')||'0', 10); return isNaN(v)?0:v; } catch(e){ return 0; }
+}
+function saveBest(){ try { localStorage.setItem(STORAGE_KEY+':best', String(best)); } catch(e){} }
+function loadSettings(){
+  try { const raw = localStorage.getItem(STORAGE_KEY+':settings'); if (raw) return JSON.parse(raw); } catch(e){}
+  return { speedMs: 110 };
+}
+function saveSettings(){ try { localStorage.setItem(STORAGE_KEY+':settings', JSON.stringify({ speedMs })); } catch(e){} }
+
+function reset(){
+  snake = [{x:10,y:10},{x:9,y:10},{x:8,y:10}];
+  dir = {x:1,y:0};
+  nextDir = {x:1,y:0};
+  pendingTurns = [];
+  score = 0;
+  alive = true;
+  paused = false;
+  started = false;
+  placeFood();
+  updateHUD();
+  draw();
+  showOverlay('🐍 SNAKE', '矢印キー / WASD で操作', 'START');
+}
+
+function placeFood(){
+  while (true){
+    const f = { x: Math.floor(Math.random()*COLS), y: Math.floor(Math.random()*ROWS) };
+    if (!snake.some(s => s.x===f.x && s.y===f.y)) { food = f; return; }
+  }
+}
+
+function updateHUD(){
+  document.getElementById('score').textContent = score;
+  document.getElementById('best').textContent = best;
+  document.getElementById('len').textContent = snake.length;
+}
+
+function step(){
+  if (pendingTurns.length){
+    const d = pendingTurns.shift();
+    if (!(d.x === -dir.x && d.y === -dir.y) && !(d.x===dir.x && d.y===dir.y)) dir = d;
+  }
+  const head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+  // wall collision
+  if (head.x < 0 || head.x >= COLS || head.y < 0 || head.y >= ROWS){ gameOver(); return; }
+  // self collision (skip tail because tail will move unless we ate)
+  const ateThis = (head.x === food.x && head.y === food.y);
+  const bodyToCheck = ateThis ? snake : snake.slice(0,-1);
+  if (bodyToCheck.some(s => s.x===head.x && s.y===head.y)){ gameOver(); return; }
+  snake.unshift(head);
+  if (ateThis){
+    score += 10;
+    if (score > best){ best = score; saveBest(); }
+    placeFood();
+  } else {
+    snake.pop();
+  }
+  updateHUD();
+}
+
+function draw(){
+  // bg grid
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+  ctx.lineWidth = 1;
+  for (let i=1;i<COLS;i++){
+    ctx.beginPath(); ctx.moveTo(i*CELL,0); ctx.lineTo(i*CELL,canvas.height); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0,i*CELL); ctx.lineTo(canvas.width,i*CELL); ctx.stroke();
+  }
+  // food (pulsing apple)
+  if (food){
+    const cx = food.x*CELL + CELL/2;
+    const cy = food.y*CELL + CELL/2;
+    const t = Date.now() / 300;
+    const r = CELL/2 - 2 + Math.sin(t)*1.5;
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#22c55e';
+    ctx.fillRect(cx-1, food.y*CELL+2, 2, 4);
+  }
+  // snake
+  snake.forEach((s,i) => {
+    if (i === 0){
+      ctx.fillStyle = '#22d3ee';
+      ctx.fillRect(s.x*CELL+1, s.y*CELL+1, CELL-2, CELL-2);
+      // eyes
+      ctx.fillStyle = '#0f172a';
+      const ex = s.x*CELL, ey = s.y*CELL;
+      if (dir.x === 1){ ctx.fillRect(ex+CELL-7, ey+4, 3, 3); ctx.fillRect(ex+CELL-7, ey+CELL-7, 3, 3); }
+      else if (dir.x === -1){ ctx.fillRect(ex+4, ey+4, 3, 3); ctx.fillRect(ex+4, ey+CELL-7, 3, 3); }
+      else if (dir.y === -1){ ctx.fillRect(ex+4, ey+4, 3, 3); ctx.fillRect(ex+CELL-7, ey+4, 3, 3); }
+      else { ctx.fillRect(ex+4, ey+CELL-7, 3, 3); ctx.fillRect(ex+CELL-7, ey+CELL-7, 3, 3); }
+    } else {
+      const shade = Math.max(0.4, 1 - i*0.03);
+      ctx.fillStyle = `rgba(16,185,129,${shade})`;
+      ctx.fillRect(s.x*CELL+2, s.y*CELL+2, CELL-4, CELL-4);
+    }
+  });
+}
+
+function loop(ts){
+  if (!alive || paused){ rafId = null; return; }
+  if (!lastTick) lastTick = ts;
+  const delta = ts - lastTick;
+  if (delta >= speedMs){
+    step();
+    lastTick = ts;
+    if (!alive){ draw(); return; }
+  }
+  draw();
+  rafId = requestAnimationFrame(loop);
+}
+
+function start(){
+  if (rafId) cancelAnimationFrame(rafId);
+  alive = true;
+  paused = false;
+  started = true;
+  lastTick = 0;
+  hideOverlay();
+  rafId = requestAnimationFrame(loop);
+}
+
+function gameOver(){
+  alive = false;
+  if (rafId){ cancelAnimationFrame(rafId); rafId = null; }
+  draw();
+  showOverlay('💀 GAME OVER', `Score: ${score} / Best: ${best}`, 'RESTART');
+}
+
+function togglePause(){
+  if (!started || !alive) return;
+  paused = !paused;
+  if (paused){
+    if (rafId){ cancelAnimationFrame(rafId); rafId = null; }
+    showOverlay('⏸ PAUSED', 'SPACE で再開', 'RESUME');
+  } else {
+    hideOverlay();
+    lastTick = 0;
+    rafId = requestAnimationFrame(loop);
+  }
+}
+
+function showOverlay(title, msg, btnLabel){
+  document.getElementById('overlayTitle').textContent = title;
+  document.getElementById('overlayMsg').textContent = msg;
+  document.getElementById('overlayBtn').textContent = btnLabel;
+  document.getElementById('overlay').classList.remove('hidden');
+}
+function hideOverlay(){ document.getElementById('overlay').classList.add('hidden'); }
+
+function queueDir(d){
+  const last = pendingTurns.length ? pendingTurns[pendingTurns.length-1] : dir;
+  if (d.x === -last.x && d.y === -last.y) return; // no reverse
+  if (d.x === last.x && d.y === last.y) return;   // no repeat
+  pendingTurns.push(d);
+  if (pendingTurns.length > 2) pendingTurns = pendingTurns.slice(-2);
+}
+
+const KEY_MAP = {
+  ArrowUp: {x:0,y:-1}, ArrowDown: {x:0,y:1}, ArrowLeft: {x:-1,y:0}, ArrowRight: {x:1,y:0},
+  w: {x:0,y:-1}, s: {x:0,y:1}, a: {x:-1,y:0}, d: {x:1,y:0},
+  W: {x:0,y:-1}, S: {x:0,y:1}, A: {x:-1,y:0}, D: {x:1,y:0}
+};
+
+window.addEventListener('keydown', e => {
+  if (e.key === ' ' || e.code === 'Space'){
+    e.preventDefault();
+    if (!started){ start(); } else { togglePause(); }
+    return;
+  }
+  const d = KEY_MAP[e.key];
+  if (d){
+    e.preventDefault();
+    if (!started){ start(); }
+    queueDir(d);
+  }
+});
+
+document.querySelectorAll('[data-dir]').forEach(b => {
+  b.addEventListener('click', () => {
+    const map = { up:{x:0,y:-1}, down:{x:0,y:1}, left:{x:-1,y:0}, right:{x:1,y:0} };
+    if (!started) start();
+    queueDir(map[b.dataset.dir]);
+  });
+});
+
+document.querySelectorAll('.speed-btn').forEach(b => {
+  b.addEventListener('click', () => {
+    speedMs = parseInt(b.dataset.speed, 10);
+    saveSettings();
+    document.querySelectorAll('.speed-btn').forEach(x => x.classList.toggle('active', x === b));
+  });
+});
+
+document.getElementById('newBtn').addEventListener('click', () => {
+  if (started && alive && !confirm('新しいゲームを始めますか？')) return;
+  reset();
+});
+document.getElementById('pauseBtn').addEventListener('click', togglePause);
+document.getElementById('overlayBtn').addEventListener('click', () => {
+  if (!alive) reset();
+  start();
+});
+
+// swipe
+let touchStart = null;
+canvas.addEventListener('touchstart', e => {
+  if (e.touches.length === 1) touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+}, { passive: true });
+canvas.addEventListener('touchend', e => {
+  if (!touchStart) return;
+  const t = e.changedTouches[0];
+  const dx = t.clientX - touchStart.x;
+  const dy = t.clientY - touchStart.y;
+  const ax = Math.abs(dx), ay = Math.abs(dy);
+  if (Math.max(ax,ay) < 25) return;
+  if (!started) start();
+  if (ax > ay) queueDir(dx > 0 ? {x:1,y:0} : {x:-1,y:0});
+  else         queueDir(dy > 0 ? {x:0,y:1} : {x:0,y:-1});
+  touchStart = null;
+}, { passive: true });
+
+// init
+best = loadBest();
+const settings = loadSettings();
+speedMs = settings.speedMs;
+document.querySelectorAll('.speed-btn').forEach(b => b.classList.toggle('active', parseInt(b.dataset.speed,10) === speedMs));
+reset();
+</script>
+</body>
+</html>
